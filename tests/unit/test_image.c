@@ -1,0 +1,130 @@
+#include <stddef.h>
+#include "test.h"
+#include "fixtures.h"
+#include "hal/host/hal_host.h"
+
+#define APP_SIZE 1000u
+#define VER      IMAGE_VERSION(1, 2, 3)
+#define HDR(field) offsetof(image_header_t, field)
+
+static void put32(uint32_t off, uint32_t v)
+{
+    memcpy(fx_buf + off, &v, 4);
+}
+
+/* Starts every test from a valid slot-A image in fx_buf and blank flash. */
+static void fresh(void)
+{
+    host_flash_reset(0xFF);
+    fx_make_image(fx_buf, APP_SIZE, VER, 0);
+}
+
+static status_t validate_in(int slot)
+{
+    fx_install_raw(slot, fx_buf, IMAGE_HEADER_SIZE + APP_SIZE);
+    return image_validate_slot(slot, NULL);
+}
+
+TEST(valid_image_is_accepted_and_header_returned)
+{
+    image_header_t h;
+    fresh();
+    fx_install_raw(0, fx_buf, IMAGE_HEADER_SIZE + APP_SIZE);
+    CHECK_EQ(image_validate_slot(0, &h), ST_OK);
+    CHECK_EQ(h.version, VER);
+    CHECK_EQ(h.size, APP_SIZE);
+}
+
+TEST(wrong_magic_is_rejected)
+{
+    fresh();
+    fx_buf[0] ^= 0x01;
+    CHECK_EQ(validate_in(0), ST_BAD_MAGIC);
+}
+
+TEST(unknown_header_version_is_rejected)
+{
+    fresh();
+    fx_buf[HDR(header_version)] = 2;
+    fx_reseal(fx_buf);
+    CHECK_EQ(validate_in(0), ST_BAD_MAGIC);
+}
+
+TEST(header_corruption_is_detected)
+{
+    fresh();
+    fx_buf[HDR(version)] ^= 0x80;
+    CHECK_EQ(validate_in(0), ST_BAD_HEADER_CRC);
+    fresh();
+    fx_buf[HDR(reserved) + 10] ^= 0x01;
+    CHECK_EQ(validate_in(0), ST_BAD_HEADER_CRC);
+}
+
+TEST(impossible_sizes_are_rejected)
+{
+    static const uint32_t bad[] = { 0, 4, SLOT_SIZE - 63, SLOT_SIZE, 0xFFFFFFFFu };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        fresh();
+        put32(HDR(size), bad[i]);
+        fx_reseal(fx_buf);
+        CHECK_EQ(validate_in(0), ST_BAD_SIZE);
+    }
+}
+
+TEST(image_filling_the_whole_slot_is_accepted)
+{
+    host_flash_reset(0xFF);
+    fx_install_image(0, SLOT_SIZE - IMAGE_HEADER_SIZE, VER);
+    CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
+}
+
+TEST(image_linked_for_other_slot_is_rejected)
+{
+    fresh();
+    CHECK_EQ(validate_in(1), ST_BAD_LOAD_ADDR);
+}
+
+TEST(body_corruption_is_detected)
+{
+    fresh();
+    fx_buf[IMAGE_HEADER_SIZE + 500] ^= 0x01;
+    CHECK_EQ(validate_in(0), ST_BAD_IMAGE_CRC);
+}
+
+TEST(stack_pointer_outside_ram_is_rejected)
+{
+    static const uint32_t bad[] = { 0, RAM_BASE, RAM_BASE + RAM_SIZE + 4, RAM_BASE + 0x1001 };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        fresh();
+        put32(IMAGE_HEADER_SIZE, bad[i]);
+        fx_reseal(fx_buf);
+        CHECK_EQ(validate_in(0), ST_BAD_VECTORS);
+    }
+}
+
+TEST(reset_vector_outside_image_is_rejected)
+{
+    static const uint32_t bad[] = {
+        SLOT_A_BASE + IMAGE_HEADER_SIZE + 8,                    /* not Thumb */
+        (SLOT_A_BASE + IMAGE_HEADER_SIZE + APP_SIZE) | 1,       /* one past the end */
+        (SLOT_A_BASE + 8) | 1,                                  /* inside the header */
+        (SLOT_B_BASE + IMAGE_HEADER_SIZE + 8) | 1,              /* other slot */
+        0xFFFFFFFFu,
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        fresh();
+        put32(IMAGE_HEADER_SIZE + 4, bad[i]);
+        fx_reseal(fx_buf);
+        CHECK_EQ(validate_in(0), ST_BAD_VECTORS);
+    }
+}
+
+TEST(blank_slot_is_rejected)
+{
+    host_flash_reset(0xFF);
+    CHECK_EQ(image_validate_slot(0, NULL), ST_BAD_MAGIC);
+    host_flash_reset(0x00);
+    CHECK_EQ(image_validate_slot(1, NULL), ST_BAD_MAGIC);
+}
+
+TEST_MAIN()
