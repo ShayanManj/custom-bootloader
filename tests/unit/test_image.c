@@ -131,6 +131,18 @@ TEST(application_starts_on_a_vector_table_boundary)
     CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 }
 
+/* Checksumming a full slot takes long enough on real hardware to matter
+ * to a running watchdog. */
+TEST(validating_a_large_image_feeds_the_watchdog)
+{
+    int feeds;
+    host_flash_reset(0xFF);
+    fx_install_image(0, 100000, VER);
+    feeds = host_wdt_feeds();
+    CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
+    CHECK(host_wdt_feeds() - feeds >= 100);
+}
+
 TEST(blank_slot_is_rejected)
 {
     host_flash_reset(0xFF);

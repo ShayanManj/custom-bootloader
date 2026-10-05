@@ -24,6 +24,7 @@ uint32_t crc32_flash(uint32_t addr, uint32_t len)
 
     while (len > 0) {
         uint32_t n = len < sizeof buf ? len : sizeof buf;
+        hal_wdt_feed();                 /* a full slot takes a while to checksum */
         hal_flash_read(addr, buf, n);
         crc = crc32_update(crc, buf, n);
         addr += n;

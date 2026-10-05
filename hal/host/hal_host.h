@@ -15,7 +15,13 @@ void     host_flash_fail_after(int ops);
 /* Number of erase/write calls that changed flash since the last reset. */
 int      host_flash_op_count(void);
 
+/* Empties both UART directions and clears gaps and per-byte time. */
+void     host_uart_reset(void);
 void     host_uart_feed(const uint8_t *data, uint32_t len);
+/* The sender pauses for `ms` before the next byte that is fed. */
+void     host_uart_feed_gap(uint32_t ms);
+/* Receiving a byte takes this long (default 0: bytes arrive instantly). */
+void     host_uart_set_byte_ms(uint32_t ms);
 uint32_t host_uart_take(uint8_t *out, uint32_t max);
 void     host_time_advance(uint32_t ms);
 int      host_wdt_feeds(void);

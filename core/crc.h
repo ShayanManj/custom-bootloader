@@ -7,7 +7,8 @@
  * to continue over more data. */
 uint32_t crc32_update(uint32_t crc, const void *data, uint32_t len);
 
-/* CRC-32 over a flash range, read through the HAL. */
+/* CRC-32 over a flash range, read through the HAL. Feeds the watchdog as
+ * it goes. */
 uint32_t crc32_flash(uint32_t addr, uint32_t len);
 
 /* CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF). */

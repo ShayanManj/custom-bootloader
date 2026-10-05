@@ -68,10 +68,47 @@ TEST(unconfirmed_image_is_rolled_back_after_three_boots)
     CHECK_EQ(m.slot_state[1], SLOT_BAD);
     CHECK_EQ(m.slot_state[0], SLOT_CONFIRMED);
     CHECK(dirty);
+    CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 
     CHECK(select_slot());               /* later boots are ordinary */
     CHECK_EQ(c.slot, 0);
     CHECK_EQ(c.status, ST_OK);
+    CHECK(!dirty);
+}
+
+/* The rejected image is made unbootable in flash too. Otherwise, if the
+ * metadata were ever lost and rebuilt from the slot contents, it would
+ * come back as a good image. */
+TEST(rolled_back_image_does_not_survive_metadata_loss)
+{
+    meta_t rebuilt;
+    device(V1, SLOT_CONFIRMED, V2, SLOT_NEW);
+    for (int i = 0; i < 4; i++)
+        select_slot();
+    CHECK_EQ(c.status, ST_ROLLED_BACK);
+    CHECK(image_validate_slot(1, NULL) != ST_OK);
+    meta_rebuild(&rebuilt);
+    CHECK_EQ(rebuilt.slot_state[0], SLOT_CONFIRMED);
+    CHECK_EQ(rebuilt.slot_state[1], SLOT_EMPTY);
+    CHECK_EQ(rebuilt.active_slot, 0);
+}
+
+/* Checked before a host is allowed to start an update: the update must
+ * not be sent to the slot holding the only image that still works. */
+TEST(damaged_confirmed_image_is_found_before_an_update_starts)
+{
+    device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 1;
+    CHECK_EQ(slot_update_target(&m), 0);
+    host_flash_ptr(SLOT_B_BASE + IMAGE_APP_OFFSET + 300)[0] ^= 0x01;
+    slot_check_confirmed(&m, &dirty);
+    CHECK(dirty);
+    CHECK_EQ(m.slot_state[1], SLOT_BAD);
+    CHECK_EQ(m.slot_state[0], SLOT_CONFIRMED);
+    CHECK_EQ(slot_update_target(&m), 1);
+
+    dirty = false;
+    slot_check_confirmed(&m, &dirty);
     CHECK(!dirty);
 }
 

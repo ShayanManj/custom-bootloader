@@ -269,8 +269,17 @@ class Device:
     def abort(self):
         self.request(ABORT)
 
-    def boot(self):
-        self.request(BOOT)
+    def boot(self, timeout=2.0):
+        """Asks the device to leave update mode. Returns False if it did not
+        acknowledge: it may have started the application before the reply
+        got out, so silence here is not treated as a failure."""
+        try:
+            self.request(BOOT, timeout=timeout)
+        except UpdateError as e:
+            if str(e) != "TIMEOUT":
+                raise
+            return False
+        return True
 
 
 def monitor(transport, write):
@@ -366,8 +375,10 @@ def cmd_upload(args):
     dev.upload(image, force=args.force, progress=progress)
     print("\nupload complete")
     if args.boot:
-        dev.boot()
-        print("device is booting the new image")
+        if dev.boot():
+            print("device is booting the new image")
+        else:
+            print("no reply to the boot request; the device may already be booting")
 
 
 def main(argv=None):

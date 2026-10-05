@@ -23,6 +23,11 @@ typedef struct {
  * *dirty is set when *m was changed; the caller stores it. */
 bool slot_select(meta_t *m, boot_choice_t *c, bool *dirty);
 
+/* Fully validates every CONFIRMED image and marks the ones that fail BAD,
+ * so that decisions made before the next boot selection (which slot an
+ * update may overwrite) rest on images known to be intact. */
+void slot_check_confirmed(meta_t *m, bool *dirty);
+
 /* The slot the next update is written to: never the confirmed image in use. */
 int slot_update_target(const meta_t *m);
 

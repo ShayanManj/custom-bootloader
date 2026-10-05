@@ -50,6 +50,7 @@ void update_init(update_t *u, meta_t *m, const uint8_t bl_version[3])
     u->meta = m;
     u->bl_version = bl_version;
     u->active = false;
+    u->finished = false;
     u->slot = 0;
     u->next_offset = 0;
     u->last_len = 0;
@@ -86,6 +87,7 @@ static void handle_start(update_t *u, const frame_t *req, frame_t *rsp)
     int slot;
 
     u->active = false;                  /* a new START replaces any transfer in progress */
+    u->finished = false;
 
     if (req->len == IMAGE_HEADER_SIZE + 1u) {
         options = req->payload[IMAGE_HEADER_SIZE];
@@ -181,7 +183,12 @@ static void handle_end(update_t *u, frame_t *rsp)
     status_t st;
 
     if (!u->active) {
-        nack(rsp, ST_NOT_STARTED);
+        /* END again after a completed transfer: the host did not see our
+         * ACK. The image is installed; say so again. */
+        if (u->finished)
+            ack(rsp);
+        else
+            nack(rsp, ST_NOT_STARTED);
         return;
     }
     u->active = false;
@@ -215,6 +222,7 @@ static void handle_end(update_t *u, frame_t *rsp)
         nack(rsp, st);
         return;
     }
+    u->finished = true;
     ack(rsp);
 }
 
@@ -237,6 +245,7 @@ bool update_handle(update_t *u, const frame_t *req, frame_t *rsp)
         break;
     case PT_ABORT:
         u->active = false;              /* the slot was marked EMPTY by START */
+        u->finished = false;
         ack(rsp);
         break;
     case PT_BOOT:
@@ -248,4 +257,66 @@ bool update_handle(update_t *u, const frame_t *req, frame_t *rsp)
         break;
     }
     return false;
+}
+
+#define RX_POLL_MS       10u
+#define RX_FRAME_GAP_MS  50u
+
+static void send_frame(const frame_t *f)
+{
+    static uint8_t wire[PROTO_MAX_PAYLOAD + PROTO_OVERHEAD];
+    uint32_t n = proto_encode(wire, f->type, f->seq, f->payload, f->len);
+
+    for (uint32_t i = 0; i < n; i++)
+        hal_uart_putc(wire[i]);
+}
+
+void update_serve(meta_t *m, const uint8_t bl_version[3], uint32_t idle_ms, bool recovery)
+{
+    static proto_rx_t rx;
+    static frame_t rsp;
+    update_t u;
+    uint32_t last_activity = hal_time_ms();
+    uint32_t quiet = 0;                 /* consecutive receive timeouts */
+
+    update_init(&u, m, bl_version);
+    proto_rx_init(&rx);
+
+    for (;;) {
+        uint8_t b;
+        int r;
+
+        hal_wdt_feed();
+        /* Checked on every pass, not only when the line is quiet: a stream
+         * of bytes that never forms a valid frame must not keep the device
+         * here. */
+        if (!recovery && hal_time_ms() - last_activity >= idle_ms)
+            return;
+        if (hal_uart_getc(&b, RX_POLL_MS) < 0) {
+            /* Frames arrive as one burst. A pause in the middle of one
+             * means the rest is not coming; forget it, or it would swallow
+             * the start of the next frame. */
+            if (++quiet == RX_FRAME_GAP_MS / RX_POLL_MS)
+                proto_rx_init(&rx);
+            continue;
+        }
+        quiet = 0;
+        r = proto_rx_byte(&rx, b);
+        if (r == 0)
+            continue;
+        if (r < 0) {
+            nack(&rsp, ST_BAD_FRAME_CRC);
+            rsp.seq = rx.f.seq;
+            send_frame(&rsp);
+            continue;
+        }
+        /* A host is talking to us: from now on allow it the long timeout. */
+        idle_ms = UPDATE_IDLE_MS;
+        if (update_handle(&u, &rx.f, &rsp)) {
+            send_frame(&rsp);
+            return;
+        }
+        send_frame(&rsp);
+        last_activity = hal_time_ms();
+    }
 }

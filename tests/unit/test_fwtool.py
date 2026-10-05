@@ -131,6 +131,11 @@ class Requests(unittest.TestCase):
             fwtool.Device(FakeDevice([])).request(fwtool.HELLO, timeout=0.01, retries=3)
         self.assertEqual(str(cm.exception), "TIMEOUT")
 
+    def test_boot_without_acknowledgement_is_not_an_error(self):
+        # The device may have started the application before its ACK got out.
+        self.assertFalse(fwtool.Device(FakeDevice([])).boot(timeout=0.01))
+        self.assertTrue(fwtool.Device(FakeDevice([(fwtool.ACK, b"")])).boot(timeout=0.01))
+
     def test_upload_sends_header_then_chunks_then_end(self):
         image = fwtool.pack_image(bytes(600), (1, 0, 0), 0)
         acks = [(fwtool.ACK, b""),

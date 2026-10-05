@@ -16,7 +16,9 @@ need the `pyserial` package; TCP needs nothing beyond Python 3.9.
 listens for 300 ms after every reset; if an application is running instead,
 the tool sends it the byte `U`, which the demo application answers by
 resetting into update mode. Without `--boot` the device stays in update mode
-and boots by itself after 10 s of silence.
+and boots by itself after 10 s of silence. The exception is a device with no
+bootable image when the host connected (recovery mode): it stays in update
+mode until it is told to boot, so use `--boot` for a first install.
 
 The tool exits with status 0 on success and 1 on failure, printing the
 status name the device returned (for example `error: VERSION_REJECTED`).
@@ -75,6 +77,10 @@ Rules worth knowing when writing another host:
 - The image header is written to flash last, after the body has been
   verified, so an interrupted transfer never leaves a slot that looks valid.
 - A frame with a bad CRC is answered with NACK `BAD_FRAME_CRC`; resend it.
+- Send each frame in one burst. A pause of 50 ms inside a frame makes the
+  device drop what it has received of it.
+- END sent again after a successful END is acknowledged again. If BOOT gets
+  no reply, the device has most likely already left update mode.
 
 ## Status codes
 

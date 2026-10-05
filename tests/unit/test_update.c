@@ -53,6 +53,31 @@ static void device(uint32_t ver_a, uint32_t ver_b)
     meta_rebuild(&m);
     meta_store(&m);
     update_init(&u, &m, bl_ver);
+    host_uart_reset();
+}
+
+/* --- helpers for update_serve(), which talks over the (simulated) UART --- */
+
+static void wire_request(uint8_t type, uint8_t s, const void *payload, uint16_t len)
+{
+    uint8_t w[PROTO_MAX_PAYLOAD + PROTO_OVERHEAD];
+    host_uart_feed(w, proto_encode(w, type, s, payload, len));
+}
+
+/* Decodes what the device sent; returns the number of frames. */
+static int wire_replies(frame_t *out, int max)
+{
+    static uint8_t raw[8192];
+    proto_rx_t rx;
+    uint32_t n = host_uart_take(raw, sizeof raw);
+    int count = 0;
+
+    proto_rx_init(&rx);
+    for (uint32_t i = 0; i < n; i++) {
+        if (proto_rx_byte(&rx, raw[i]) == 1 && count < max)
+            out[count++] = rx.f;
+    }
+    return count;
 }
 
 static void start(uint8_t options)
@@ -376,6 +401,122 @@ TEST(flash_failures_are_reported)
     host_flash_fail_after(0);
     data(0, 10);
     CHECK_NACK(ST_FLASH_WRITE_FAILED);
+}
+
+/* If the ACK for END is lost the host sends END again. The image is
+ * already installed, so the answer must be the same ACK. */
+TEST(repeated_end_is_acknowledged_again)
+{
+    device(V1, 0);
+    fx_make_image(img, APP, V2, 1);
+    start(0);
+    data_range(0, APP);
+    send(PT_END, NULL, 0);
+    CHECK_ACK();
+    send(PT_END, NULL, 0);
+    CHECK_ACK();
+    CHECK_EQ(stored_state(1), SLOT_NEW);
+
+    start(UPDATE_START_FORCE);          /* a new transfer forgets the old result */
+    send(PT_ABORT, NULL, 0);
+    send(PT_END, NULL, 0);
+    CHECK_NACK(ST_NOT_STARTED);
+}
+
+TEST(serve_answers_requests_until_boot)
+{
+    frame_t r[4];
+    device(V1, 0);
+    wire_request(PT_HELLO, 10, NULL, 0);
+    wire_request(PT_BOOT, 11, NULL, 0);
+    update_serve(&m, bl_ver, 300, false);
+    CHECK_EQ(wire_replies(r, 4), 2);
+    CHECK_EQ(r[0].type, PT_ACK);
+    CHECK_EQ(r[0].seq, 10);
+    CHECK_EQ(r[0].len, 20);
+    CHECK_EQ(r[1].seq, 11);
+}
+
+TEST(serve_gives_up_after_the_idle_window)
+{
+    uint32_t t0;
+    device(V1, 0);
+    t0 = hal_time_ms();
+    update_serve(&m, bl_ver, 300, false);
+    CHECK(hal_time_ms() - t0 >= 300);
+    CHECK(hal_time_ms() - t0 < 400);
+}
+
+TEST(serve_waits_longer_once_a_host_has_spoken)
+{
+    uint32_t t0;
+    device(V1, 0);
+    wire_request(PT_HELLO, 1, NULL, 0);
+    t0 = hal_time_ms();
+    update_serve(&m, bl_ver, 300, false);
+    CHECK(hal_time_ms() - t0 >= 10000);
+}
+
+TEST(serve_in_recovery_mode_waits_for_boot_however_long)
+{
+    frame_t r[2];
+    device(0, 0);
+    host_uart_feed_gap(60000);
+    wire_request(PT_BOOT, 5, NULL, 0);
+    update_serve(&m, bl_ver, 0, true);
+    CHECK_EQ(wire_replies(r, 2), 1);
+    CHECK(host_wdt_feeds() > 100);
+}
+
+TEST(serve_nacks_a_damaged_frame)
+{
+    uint8_t w[16];
+    frame_t r[2];
+    uint32_t n;
+    device(V1, 0);
+    n = proto_encode(w, PT_HELLO, 9, NULL, 0);
+    w[n - 1] ^= 0x01;
+    host_uart_feed(w, n);
+    update_serve(&m, bl_ver, 300, false);
+    CHECK_EQ(wire_replies(r, 2), 1);
+    CHECK_EQ(r[0].type, PT_NACK);
+    CHECK_EQ(r[0].payload[0], ST_BAD_FRAME_CRC);
+}
+
+/* A stray frame header announcing a long payload must not eat the frames
+ * a host sends later: a pause on the line ends the unfinished frame. */
+TEST(serve_drops_unfinished_frame_after_a_pause)
+{
+    static const uint8_t stray[] = { PROTO_SOF, PT_DATA, 0, 0x00, 0x01 };  /* len 256 */
+    frame_t r[2];
+    device(V1, 0);
+    host_uart_feed(stray, sizeof stray);
+    host_uart_feed_gap(200);
+    wire_request(PT_HELLO, 21, NULL, 0);
+    update_serve(&m, bl_ver, 300, false);
+    CHECK_EQ(wire_replies(r, 2), 1);
+    CHECK_EQ(r[0].type, PT_ACK);
+    CHECK_EQ(r[0].seq, 21);
+}
+
+/* Bytes arriving without a pause (a chatty peer, a floating RX line) must
+ * not hold the device in the bootloader. */
+TEST(serve_idle_window_ends_despite_continuous_noise)
+{
+    static uint8_t noise[6000];
+    uint32_t t0;
+    device(V1, 0);
+    for (unsigned i = 0; i < sizeof noise; i++)
+        noise[i] = (uint8_t)(i * 37u + 11u) | 0x01u;
+    for (unsigned i = 0; i < sizeof noise; i++) {
+        if (noise[i] == PROTO_SOF)
+            noise[i] = 0x33;
+    }
+    host_uart_feed(noise, sizeof noise);
+    host_uart_set_byte_ms(1);
+    t0 = hal_time_ms();
+    update_serve(&m, bl_ver, 300, false);
+    CHECK(hal_time_ms() - t0 < 500);
 }
 
 TEST(boot_leaves_update_mode)

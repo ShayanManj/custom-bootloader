@@ -1,9 +1,21 @@
+#include <stddef.h>
 #include "core/slot.h"
 #include "hal/hal.h"
 
 static bool is_pending(uint8_t state)
 {
     return state == SLOT_NEW || state == SLOT_TRIAL;
+}
+
+/* Makes the image in a slot fail validation by clearing its magic number
+ * (a write that only clears bits, so no erase is needed). A rejected image
+ * must not look valid to anyone who later judges the slot by its contents
+ * alone, as meta_rebuild() does. */
+static void invalidate(int slot)
+{
+    const uint32_t zero = 0;
+
+    hal_flash_write(slot_base(slot), &zero, sizeof zero);
 }
 
 uint32_t slot_version(int slot)
@@ -79,6 +91,7 @@ bool slot_select(meta_t *m, boot_choice_t *c, bool *dirty)
                 /* It was started the allowed number of times and never
                  * confirmed itself: give up on it. */
                 m->slot_state[pick] = SLOT_BAD;
+                invalidate(pick);
                 rolled_back = true;
                 continue;
             }
@@ -101,6 +114,16 @@ bool slot_select(meta_t *m, boot_choice_t *c, bool *dirty)
         c->status = rolled_back ? ST_ROLLED_BACK : ST_OK;
         c->hdr = hdr[pick];
         return true;
+    }
+}
+
+void slot_check_confirmed(meta_t *m, bool *dirty)
+{
+    for (int s = 0; s < SLOT_COUNT; s++) {
+        if (m->slot_state[s] == SLOT_CONFIRMED && image_validate_slot(s, NULL) != ST_OK) {
+            m->slot_state[s] = SLOT_BAD;
+            *dirty = true;
+        }
     }
 }
 

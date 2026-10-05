@@ -12,6 +12,9 @@ static uint8_t uart_rx[8192];
 static uint32_t uart_rx_head, uart_rx_tail;
 static uint8_t uart_tx[8192];
 static uint32_t uart_tx_len;
+static struct { uint32_t pos, ms; } uart_gap[8];
+static int uart_gaps;
+static uint32_t uart_byte_ms;
 
 static uint32_t now_ms;
 static int wdt_feeds;
@@ -100,10 +103,28 @@ void hal_flash_read(uint32_t addr, void *dst, uint32_t len)
     memcpy(dst, &flash[addr], len);
 }
 
+void host_uart_reset(void)
+{
+    uart_rx_head = uart_rx_tail = 0;
+    uart_tx_len = 0;
+    uart_gaps = 0;
+    uart_byte_ms = 0;
+}
+
+void host_uart_feed_gap(uint32_t ms)
+{
+    uart_gap[uart_gaps].pos = uart_rx_tail;
+    uart_gap[uart_gaps].ms = ms;
+    uart_gaps++;
+}
+
+void host_uart_set_byte_ms(uint32_t ms)
+{
+    uart_byte_ms = ms;
+}
+
 void host_uart_feed(const uint8_t *data, uint32_t len)
 {
-    if (uart_rx_head == uart_rx_tail)
-        uart_rx_head = uart_rx_tail = 0;
     memcpy(&uart_rx[uart_rx_tail], data, len);
     uart_rx_tail += len;
 }
@@ -151,6 +172,18 @@ int hal_uart_getc(uint8_t *c, uint32_t timeout_ms)
         now_ms += timeout_ms;
         return -1;
     }
+    for (int i = 0; i < uart_gaps; i++) {
+        if (uart_gap[i].pos != uart_rx_head || uart_gap[i].ms == 0)
+            continue;
+        if (uart_gap[i].ms > timeout_ms) {      /* still pausing */
+            uart_gap[i].ms -= timeout_ms;
+            now_ms += timeout_ms;
+            return -1;
+        }
+        now_ms += uart_gap[i].ms;
+        uart_gap[i].ms = 0;
+    }
+    now_ms += uart_byte_ms;
     *c = uart_rx[uart_rx_head++];
     return 0;
 }
