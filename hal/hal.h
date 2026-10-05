@@ -29,8 +29,15 @@ int      hal_uart_getc(uint8_t *c, uint32_t timeout_ms);
 void     hal_wdt_start(uint32_t timeout_ms);
 void     hal_wdt_feed(void);
 
+/* Why the system last reset (HAL_RESET_*). Meant for the bootloader, which
+ * calls it once per boot. */
 uint32_t hal_reset_cause(void);
 void     hal_system_reset(void);
 uint32_t hal_time_ms(void);
+
+/* Hands control to an application: stops the HAL's own interrupt sources,
+ * points the CPU at the application's vector table, loads its stack pointer
+ * and jumps to its reset handler. Does not return on a real target. */
+void     hal_start_app(uint32_t vector_table);
 
 #endif

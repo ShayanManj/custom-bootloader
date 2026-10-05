@@ -3,10 +3,12 @@
 import os
 import socket
 import subprocess
+import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILD = os.path.join(ROOT, "build")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 
 def _free_port():
@@ -24,7 +26,8 @@ class Qemu:
 
     def __init__(self, kernel):
         self.port = _free_port()
-        self.log = b""
+        self.log = b""      # everything received so far
+        self.pos = 0        # how far read_until has consumed the log
         self.proc = subprocess.Popen(
             [
                 "qemu-system-arm", "-M", "mps2-an385", "-nographic",
@@ -66,15 +69,20 @@ class Qemu:
         self.sock.sendall(data)
 
     def read_until(self, token, timeout=5.0):
-        """Reads until token appears; returns everything read by this call."""
-        buf = b""
+        """Waits for token in the output not yet consumed by an earlier
+        read_until; returns the output up to and including it. Output read
+        through read() by someone else (the protocol layer) is seen too."""
         deadline = time.time() + timeout
-        while token not in buf:
+        while True:
+            at = self.log.find(token, self.pos)
+            if at >= 0:
+                chunk = self.log[self.pos:at + len(token)]
+                self.pos = at + len(token)
+                return chunk
             remaining = deadline - time.time()
             if remaining <= 0:
-                raise TimeoutError("did not see %r; got %r" % (token, buf))
-            buf += self.read(remaining)
-        return buf
+                raise TimeoutError("did not see %r; got %r" % (token, self.log[self.pos:]))
+            self.read(remaining)
 
     def read_available(self, duration):
         """Collects all output for a fixed duration."""

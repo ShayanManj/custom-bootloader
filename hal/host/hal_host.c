@@ -178,3 +178,8 @@ uint32_t hal_time_ms(void)
 {
     return now_ms;
 }
+
+void hal_start_app(uint32_t vector_table)
+{
+    (void)vector_table;
+}

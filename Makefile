@@ -14,8 +14,18 @@ TLDFLAGS := -Wl,--gc-sections -Wl,--no-warn-rwx-segments
 
 RT_SRC := boot/startup.c boot/rt.c
 
+BOOT_SRC := boot/main.c boot/log.c $(RT_SRC) hal/mps2/hal_mps2.c $(wildcard core/*.c)
+TARGET_HDR := $(wildcard core/*.h boot/*.h hal/*.h hal/mps2/*.h)
+
 .PHONY: all test unit qemu-test probe clean
-all: probe
+all: probe $(BUILD)/boot.elf
+
+# The linker script limits the bootloader to its 32 KB region; a build that
+# outgrows it fails to link.
+$(BUILD)/boot.elf: $(BOOT_SRC) $(TARGET_HDR) boot/boot.ld
+	@mkdir -p $(BUILD)
+	$(TCC) $(TFLAGS) $(TLDFLAGS) -T boot/boot.ld -Wl,-Map=$(BUILD)/boot.map -o $@ $(BOOT_SRC)
+	@$(CROSS)size $@
 
 probe: $(BUILD)/probe.elf
 
