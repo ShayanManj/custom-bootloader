@@ -3,6 +3,7 @@
 #   make test       run unit tests and QEMU integration tests
 #   make unit       host unit tests only
 #   make qemu-test  QEMU integration tests only
+#   make run        start the bootloader in QEMU for manual use
 
 BUILD  := build
 CROSS  := arm-none-eabi-
@@ -24,7 +25,7 @@ APP_IMAGES := good-1.0.0-a good-1.0.0-b good-1.1.0-a good-1.1.0-b \
               noconfirm-1.2.0-a noconfirm-1.2.0-b
 APP_IMG := $(APP_IMAGES:%=$(BUILD)/app-%.img)
 
-.PHONY: all test unit qemu-test probe clean
+.PHONY: all test unit qemu-test probe run clean
 all: probe $(BUILD)/boot.elf $(APP_IMG)
 
 # Applications execute in place, so each one is linked once per slot, at
@@ -88,6 +89,14 @@ unit: $(UNIT_BIN)
 
 qemu-test: all
 	cd tests/qemu && python3 -m unittest discover -v -p 'test_*.py'
+
+# Starts a blank device with its UART on TCP port 5555. Use tools/fwtool.py
+# from another terminal; see README.md for a walkthrough. Ctrl-C stops it.
+run: all
+	@echo "UART on tcp:127.0.0.1:5555 - try:"
+	@echo "  python3 tools/fwtool.py info --port tcp:127.0.0.1:5555"
+	qemu-system-arm -M mps2-an385 -nographic -monitor none \
+	    -serial tcp:127.0.0.1:5555,server=on,wait=off -kernel $(BUILD)/boot.elf
 
 clean:
 	rm -rf $(BUILD)

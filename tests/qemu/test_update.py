@@ -16,7 +16,7 @@ class Update(unittest.TestCase):
             dev.boot()
             q.read_until(b"BOOT status=OK_TRIAL slot=A ver=1.0.0 attempts=2", timeout=3.0)
             q.read_until(b"APP v1.0.0 slot=A state=TRIAL", timeout=3.0)
-            q.read_until(b"BOOT status=OK slot=A ver=1.0.0 attempts=2 reset=SOFT", timeout=3.0)
+            q.read_until(b"BOOT status=OK slot=A ver=1.0.0 attempts=0 reset=SOFT", timeout=3.0)
             q.read_until(b"APP v1.0.0 slot=A state=CONFIRMED", timeout=3.0)
             q.read_until(b"tick", timeout=3.0)
 

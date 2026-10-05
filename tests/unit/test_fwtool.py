@@ -147,6 +147,23 @@ class Requests(unittest.TestCase):
         self.assertEqual(len(t.sent[3]), 7 + 4 + 96)
 
 
+class Monitor(unittest.TestCase):
+    def test_prints_text_and_hides_protocol_frames(self):
+        class Line:
+            def __init__(self):
+                self.chunks = [b"BOOT status=OK\r\n", fwtool.encode_frame(fwtool.ACK, 1, b"\x00\xff"),
+                               b"tick\r\n"]
+
+            def read(self, timeout):
+                if not self.chunks:
+                    raise KeyboardInterrupt
+                return self.chunks.pop(0)
+
+        out = []
+        fwtool.monitor(Line(), out.append)
+        self.assertEqual("".join(out), "BOOT status=OK\r\ntick\r\n")
+
+
 class ConstantsMatchFirmware(unittest.TestCase):
     def test_status_codes(self):
         body = re.search(r"typedef enum \{(.*?)\} status_t;", read("core/status.h"), re.S).group(1)

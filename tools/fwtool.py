@@ -4,6 +4,7 @@
     fwtool.py pack   --bin app.bin --version 1.1.0 --slot a -o app-a.img
     fwtool.py info   --port tcp:127.0.0.1:5555
     fwtool.py upload --port /dev/tty.usbserial-1 --image-a a.img --image-b b.img --boot
+    fwtool.py monitor --port tcp:127.0.0.1:5555
 
 A port is either a serial device path or tcp:HOST:PORT (QEMU).
 """
@@ -272,6 +273,39 @@ class Device:
         self.request(BOOT)
 
 
+def monitor(transport, write):
+    """Passes the device's text output to write() until interrupted.
+    Protocol frames mixed into the stream are left out."""
+    buf = bytearray()
+    try:
+        while True:
+            buf += transport.read(0.2)
+            while extract_frame_or_text(buf, write):
+                pass
+    except KeyboardInterrupt:
+        pass
+
+
+def extract_frame_or_text(buf, write):
+    """Writes out text up to the next frame start and drops one complete
+    frame. Returns False when it needs more data."""
+    start = buf.find(bytes([SOF]))
+    end = len(buf) if start < 0 else start
+    if end:
+        write(buf[:end].decode("ascii", "replace"))
+        del buf[:end]
+    if start < 0 or len(buf) < 5:
+        return False
+    (length,) = struct.unpack_from("<H", buf, 3)
+    if buf[1] not in (ACK, NACK) or length > MAX_PAYLOAD:
+        del buf[:1]
+        return True
+    if len(buf) < 7 + length:
+        return False
+    del buf[:7 + length]
+    return True
+
+
 # --- command line
 
 def cmd_pack(args):
@@ -298,6 +332,14 @@ def cmd_info(args):
     print_info(dev.enter_bootloader())
     if args.boot:
         dev.boot()
+
+
+def cmd_monitor(args):
+    def write(text):
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    monitor(open_port(args.port), write)
 
 
 def cmd_upload(args):
@@ -351,6 +393,10 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="allow the same or an older version")
     p.add_argument("--boot", action="store_true", help="boot the new image afterwards")
     p.set_defaults(func=cmd_upload)
+
+    p = sub.add_parser("monitor", help="print the device's UART output (Ctrl-C to stop)")
+    p.add_argument("--port", required=True)
+    p.set_defaults(func=cmd_monitor)
 
     args = parser.parse_args(argv)
     try:

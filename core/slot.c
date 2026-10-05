@@ -128,6 +128,7 @@ void slot_confirm_active(meta_t *m, bool *dirty)
 {
     if (m->slot_state[m->active_slot] == SLOT_TRIAL) {
         m->slot_state[m->active_slot] = SLOT_CONFIRMED;
+        m->trial_attempts_left = 0;
         *dirty = true;
     }
 }

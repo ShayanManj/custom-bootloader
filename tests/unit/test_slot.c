@@ -191,8 +191,10 @@ TEST(confirm_promotes_trial_slot_only)
 {
     device(V1, SLOT_CONFIRMED, V2, SLOT_TRIAL);
     m.active_slot = 1;
+    m.trial_attempts_left = 2;
     slot_confirm_active(&m, &dirty);
     CHECK_EQ(m.slot_state[1], SLOT_CONFIRMED);
+    CHECK_EQ(m.trial_attempts_left, 0);
     CHECK(dirty);
 
     dirty = false;
