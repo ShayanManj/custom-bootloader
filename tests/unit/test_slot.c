@@ -75,14 +75,32 @@ TEST(unconfirmed_image_is_rolled_back_after_three_boots)
     CHECK(!dirty);
 }
 
-TEST(newer_confirmed_image_wins)
+TEST(active_confirmed_image_boots_again)
 {
     device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 1;
     CHECK(select_slot());
     CHECK_EQ(c.slot, 1);
-    device(V2, SLOT_CONFIRMED, V1, SLOT_CONFIRMED);
+    CHECK(!dirty);
+}
+
+/* After a forced downgrade the older version is the active one, and it
+ * must stay active across resets. */
+TEST(active_image_wins_even_if_other_slot_is_newer)
+{
+    device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 0;
     CHECK(select_slot());
     CHECK_EQ(c.slot, 0);
+    CHECK_EQ(c.hdr.version, V1);
+}
+
+TEST(newest_confirmed_image_boots_when_active_slot_is_unusable)
+{
+    device(V1, SLOT_BAD, V2, SLOT_CONFIRMED);
+    m.active_slot = 0;
+    CHECK(select_slot());
+    CHECK_EQ(c.slot, 1);
 }
 
 TEST(corrupt_confirmed_image_is_marked_bad_and_skipped)
@@ -138,8 +156,10 @@ TEST(update_goes_to_the_slot_that_is_not_the_best_confirmed_one)
     device(0, SLOT_EMPTY, V1, SLOT_CONFIRMED);
     CHECK_EQ(slot_update_target(&m), 0);
     device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 1;
     CHECK_EQ(slot_update_target(&m), 0);
-    device(V2, SLOT_CONFIRMED, V1, SLOT_CONFIRMED);
+    device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 0;                  /* running the older one after a downgrade */
     CHECK_EQ(slot_update_target(&m), 1);
     device(0, SLOT_EMPTY, 0, SLOT_EMPTY);
     CHECK_EQ(slot_update_target(&m), 0);
@@ -149,15 +169,20 @@ TEST(update_goes_to_the_slot_that_is_not_the_best_confirmed_one)
     CHECK_EQ(slot_update_target(&m), 1);
 }
 
-TEST(confirmed_version_is_the_highest_confirmed_one)
+TEST(confirmed_version_is_that_of_the_image_in_use)
 {
     uint32_t v = 0;
     device(V1, SLOT_CONFIRMED, V2, SLOT_TRIAL);
+    m.active_slot = 1;
     CHECK(slot_confirmed_version(&m, &v));
     CHECK_EQ(v, V1);
     device(V1, SLOT_CONFIRMED, V2, SLOT_CONFIRMED);
+    m.active_slot = 1;
     CHECK(slot_confirmed_version(&m, &v));
     CHECK_EQ(v, V2);
+    m.active_slot = 0;
+    CHECK(slot_confirmed_version(&m, &v));
+    CHECK_EQ(v, V1);
     device(V1, SLOT_NEW, 0, SLOT_EMPTY);
     CHECK(!slot_confirmed_version(&m, &v));
 }

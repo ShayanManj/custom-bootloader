@@ -179,7 +179,9 @@ metadata by validating both slots directly.
    - Candidates are slots in state `CONFIRMED`, `NEW`, or `TRIAL` that pass
      full image validation. A slot that fails validation is marked `BAD`.
    - Prefer a `NEW` or `TRIAL` slot (a pending update); otherwise the
-     `CONFIRMED` slot with the highest version.
+     `CONFIRMED` active slot (the one booted last); otherwise the `CONFIRMED`
+     slot with the highest version. Preferring the active slot keeps a forced
+     downgrade in place when the other slot still holds a newer image.
 6. If the selected slot is `NEW`, mark it `TRIAL` with 3 attempts. If it is
    `TRIAL`, decrement the attempts; when none are left, mark it `BAD` and go
    back to step 5.

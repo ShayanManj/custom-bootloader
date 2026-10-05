@@ -17,15 +17,17 @@ typedef struct {
  *   - a NEW slot becomes TRIAL with a full set of attempts
  *   - booting a TRIAL slot consumes one attempt; with none left it becomes
  *     BAD and the decision falls back to a CONFIRMED slot (ST_ROLLED_BACK)
- * A pending update (NEW or TRIAL) is preferred over CONFIRMED images.
+ * A pending update (NEW or TRIAL) is preferred over CONFIRMED images; among
+ * CONFIRMED images the active slot is preferred, then the highest version.
  * Returns false with ST_NO_VALID_IMAGE if nothing can be booted.
  * *dirty is set when *m was changed; the caller stores it. */
 bool slot_select(meta_t *m, boot_choice_t *c, bool *dirty);
 
-/* The slot the next update is written to: never the best confirmed image. */
+/* The slot the next update is written to: never the confirmed image in use. */
 int slot_update_target(const meta_t *m);
 
-/* Highest version among CONFIRMED slots. Returns false if there is none. */
+/* Version of the confirmed image in use (the active slot, or failing that
+ * the newest CONFIRMED one). Returns false if no slot is CONFIRMED. */
 bool slot_confirmed_version(const meta_t *m, uint32_t *version);
 
 /* Version of the image in a slot, from its header; 0 if the header is invalid. */

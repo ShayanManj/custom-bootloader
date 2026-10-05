@@ -14,11 +14,20 @@ uint32_t slot_version(int slot)
     return image_check_header(&h, slot) == ST_OK ? h.version : 0;
 }
 
-/* Index of the CONFIRMED slot with the highest version, or -1. */
+/* The known-good image in use: the active slot if it is CONFIRMED,
+ * otherwise the CONFIRMED slot with the highest version. Returns -1 if no
+ * slot is CONFIRMED.
+ *
+ * The active slot comes first so that a deliberately installed older
+ * version stays in use instead of losing to a newer image left in the
+ * other slot. */
 static int best_confirmed(const meta_t *m)
 {
     int best = -1;
     uint32_t best_version = 0;
+
+    if (m->slot_state[m->active_slot] == SLOT_CONFIRMED)
+        return m->active_slot;
 
     for (int s = 0; s < SLOT_COUNT; s++) {
         uint32_t v;
@@ -80,10 +89,9 @@ bool slot_select(meta_t *m, boot_choice_t *c, bool *dirty)
             return true;
         }
 
-        for (int s = 0; s < SLOT_COUNT; s++) {
-            if (usable[s] && (pick < 0 || hdr[s].version > hdr[pick].version))
-                pick = s;
-        }
+        /* Slots that failed validation were marked BAD above, so this is
+         * the active image if it is still good, else the newest good one. */
+        pick = best_confirmed(m);
         if (pick < 0) {
             c->slot = -1;
             c->status = ST_NO_VALID_IMAGE;
