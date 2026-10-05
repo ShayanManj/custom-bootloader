@@ -1,0 +1,99 @@
+"""Runs firmware in QEMU and exposes its UART as a byte stream."""
+
+import os
+import socket
+import subprocess
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BUILD = os.path.join(ROOT, "build")
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Qemu:
+    """A QEMU mps2-an385 instance with UART0 connected to a TCP socket.
+
+    QEMU waits for the socket connection before starting the CPU, so no
+    output from the first boot is lost.
+    """
+
+    def __init__(self, kernel):
+        self.port = _free_port()
+        self.log = b""
+        self.proc = subprocess.Popen(
+            [
+                "qemu-system-arm", "-M", "mps2-an385", "-nographic",
+                "-monitor", "none",
+                "-serial", "tcp:127.0.0.1:%d,server=on,wait=on" % self.port,
+                "-kernel", kernel,
+            ],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        self.sock = self._connect()
+
+    def _connect(self):
+        deadline = time.time() + 5.0
+        while True:
+            try:
+                s = socket.create_connection(("127.0.0.1", self.port), timeout=1.0)
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                return s
+            except OSError:
+                if self.proc.poll() is not None:
+                    raise RuntimeError("QEMU exited: %s" % self.proc.stderr.read().decode())
+                if time.time() > deadline:
+                    self.proc.kill()
+                    raise
+                time.sleep(0.05)
+
+    def read(self, timeout):
+        """Returns whatever arrives within timeout seconds (possibly b'')."""
+        self.sock.settimeout(max(timeout, 0.001))
+        try:
+            data = self.sock.recv(4096)
+        except socket.timeout:
+            return b""
+        self.log += data
+        return data
+
+    def write(self, data):
+        self.sock.sendall(data)
+
+    def read_until(self, token, timeout=5.0):
+        """Reads until token appears; returns everything read by this call."""
+        buf = b""
+        deadline = time.time() + timeout
+        while token not in buf:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise TimeoutError("did not see %r; got %r" % (token, buf))
+            buf += self.read(remaining)
+        return buf
+
+    def read_available(self, duration):
+        """Collects all output for a fixed duration."""
+        buf = b""
+        deadline = time.time() + duration
+        while time.time() < deadline:
+            buf += self.read(deadline - time.time())
+        return buf
+
+    def close(self):
+        try:
+            self.sock.close()
+        finally:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc.stderr.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
