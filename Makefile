@@ -25,7 +25,20 @@ $(BUILD)/probe.elf: tests/qemu/probe/probe.c $(RT_SRC) boot/boot.ld hal/mps2/mps
 
 test: unit qemu-test
 
-unit:
+# Host unit tests: each tests/unit/test_*.c becomes its own executable,
+# linked with all of core/ and the host HAL.
+HCC      := cc
+HFLAGS   := -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -I. -Itests/unit
+CORE_SRC := $(wildcard core/*.c)
+CORE_HDR := $(wildcard core/*.h) hal/hal.h hal/host/hal_host.h $(wildcard tests/unit/*.h)
+UNIT_BIN := $(patsubst tests/unit/%.c,$(BUILD)/unit/%,$(wildcard tests/unit/test_*.c))
+
+$(BUILD)/unit/%: tests/unit/%.c $(CORE_SRC) hal/host/hal_host.c $(CORE_HDR)
+	@mkdir -p $(BUILD)/unit
+	$(HCC) $(HFLAGS) -o $@ $< $(CORE_SRC) hal/host/hal_host.c
+
+unit: $(UNIT_BIN)
+	@for t in $(UNIT_BIN); do ./$$t || exit 1; done
 
 qemu-test: all
 	cd tests/qemu && python3 -m unittest discover -v -p 'test_*.py'
