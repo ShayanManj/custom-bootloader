@@ -9,7 +9,7 @@ status_t image_check_header(const image_header_t *h, int slot)
         return ST_BAD_MAGIC;
     if (crc32_update(0, h, IMAGE_HEADER_SIZE - 4u) != h->header_crc)
         return ST_BAD_HEADER_CRC;
-    if (h->size < IMAGE_MIN_SIZE || h->size > SLOT_SIZE - IMAGE_HEADER_SIZE)
+    if (h->size < IMAGE_MIN_SIZE || h->size > IMAGE_MAX_SIZE)
         return ST_BAD_SIZE;
     if (h->load_addr != slot_base(slot))
         return ST_BAD_LOAD_ADDR;
@@ -48,9 +48,9 @@ status_t image_validate_slot(int slot, image_header_t *out)
     st = image_check_header(&h, slot);
     if (st != ST_OK)
         return st;
-    if (crc32_flash(base + IMAGE_HEADER_SIZE, h.size) != h.image_crc)
+    if (crc32_flash(base + IMAGE_APP_OFFSET, h.size) != h.image_crc)
         return ST_BAD_IMAGE_CRC;
-    st = check_vectors(base + IMAGE_HEADER_SIZE, h.size);
+    st = check_vectors(base + IMAGE_APP_OFFSET, h.size);
     if (st != ST_OK)
         return st;
     if (out)

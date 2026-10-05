@@ -17,8 +17,43 @@ RT_SRC := boot/startup.c boot/rt.c
 BOOT_SRC := boot/main.c boot/log.c $(RT_SRC) hal/mps2/hal_mps2.c $(wildcard core/*.c)
 TARGET_HDR := $(wildcard core/*.h boot/*.h hal/*.h hal/mps2/*.h)
 
+APP_SRC := app/main.c boot/log.c $(RT_SRC) hal/mps2/hal_mps2.c
+
+# Demo application images: <variant>-<version>-<slot>.
+APP_IMAGES := good-1.0.0-a good-1.0.0-b good-1.1.0-a good-1.1.0-b \
+              noconfirm-1.2.0-a noconfirm-1.2.0-b
+APP_IMG := $(APP_IMAGES:%=$(BUILD)/app-%.img)
+
 .PHONY: all test unit qemu-test probe clean
-all: probe $(BUILD)/boot.elf
+all: probe $(BUILD)/boot.elf $(APP_IMG)
+
+# Applications execute in place, so each one is linked once per slot, at
+# slot base + IMAGE_APP_OFFSET (core/image.h).
+$(BUILD)/app-a.ld: app/app.ld.in
+	@mkdir -p $(BUILD)
+	sed 's/@ORIGIN@/0x00010200/' $< > $@
+
+$(BUILD)/app-b.ld: app/app.ld.in
+	@mkdir -p $(BUILD)
+	sed 's/@ORIGIN@/0x00050200/' $< > $@
+
+# $(1) variant, $(2) major, $(3) minor, $(4) patch, $(5) slot, $(6) extra flags
+define APP_RULE
+$(BUILD)/app-$(1)-$(2).$(3).$(4)-$(5).elf: $(APP_SRC) $(TARGET_HDR) $(BUILD)/app-$(5).ld
+	$(TCC) $(TFLAGS) $(TLDFLAGS) $(6) -DAPP_VERSION_MAJOR=$(2) -DAPP_VERSION_MINOR=$(3) \
+	    -DAPP_VERSION_PATCH=$(4) -T $(BUILD)/app-$(5).ld -o $$@ $(APP_SRC)
+
+$(BUILD)/app-$(1)-$(2).$(3).$(4)-$(5).img: $(BUILD)/app-$(1)-$(2).$(3).$(4)-$(5).elf tools/fwtool.py
+	$(CROSS)objcopy -O binary $$< $$(basename $$@).bin
+	python3 tools/fwtool.py pack --bin $$(basename $$@).bin --version $(2).$(3).$(4) --slot $(5) -o $$@
+endef
+
+$(eval $(call APP_RULE,good,1,0,0,a,))
+$(eval $(call APP_RULE,good,1,0,0,b,))
+$(eval $(call APP_RULE,good,1,1,0,a,))
+$(eval $(call APP_RULE,good,1,1,0,b,))
+$(eval $(call APP_RULE,noconfirm,1,2,0,a,-DAPP_NOCONFIRM))
+$(eval $(call APP_RULE,noconfirm,1,2,0,b,-DAPP_NOCONFIRM))
 
 # The linker script limits the bootloader to its 32 KB region; a build that
 # outgrows it fails to link.
@@ -49,6 +84,7 @@ $(BUILD)/unit/%: tests/unit/%.c $(CORE_SRC) hal/host/hal_host.c $(CORE_HDR)
 
 unit: $(UNIT_BIN)
 	@for t in $(UNIT_BIN); do ./$$t || exit 1; done
+	python3 -m unittest discover -s tests/unit -p 'test_*.py'
 
 qemu-test: all
 	cd tests/qemu && python3 -m unittest discover -v -p 'test_*.py'

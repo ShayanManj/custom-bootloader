@@ -97,7 +97,7 @@ static void start_image(const boot_choice_t *c, const meta_t *m)
 
     /* From here on the application must prove it is alive. */
     hal_wdt_start(WDT_TIMEOUT_MS);
-    hal_start_app(slot_base(c->slot) + IMAGE_HEADER_SIZE);
+    hal_start_app(slot_base(c->slot) + IMAGE_APP_OFFSET);
 }
 
 int main(void)

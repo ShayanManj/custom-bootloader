@@ -88,7 +88,7 @@ TEST(newer_confirmed_image_wins)
 TEST(corrupt_confirmed_image_is_marked_bad_and_skipped)
 {
     device(V2, SLOT_CONFIRMED, V1, SLOT_CONFIRMED);
-    host_flash_ptr(SLOT_A_BASE + 200)[0] ^= 0x01;
+    host_flash_ptr(SLOT_A_BASE + IMAGE_APP_OFFSET + 200)[0] ^= 0x01;
     CHECK(select_slot());
     CHECK_EQ(c.slot, 1);
     CHECK_EQ(c.status, ST_OK);
@@ -99,7 +99,7 @@ TEST(corrupt_confirmed_image_is_marked_bad_and_skipped)
 TEST(corrupt_new_image_is_marked_bad_and_old_one_boots)
 {
     device(V2, SLOT_NEW, V1, SLOT_CONFIRMED);
-    host_flash_ptr(SLOT_A_BASE + 200)[0] ^= 0x01;
+    host_flash_ptr(SLOT_A_BASE + IMAGE_APP_OFFSET + 200)[0] ^= 0x01;
     CHECK(select_slot());
     CHECK_EQ(c.slot, 1);
     CHECK_EQ(c.status, ST_OK);

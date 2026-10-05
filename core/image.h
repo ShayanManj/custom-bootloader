@@ -1,14 +1,23 @@
-/* Firmware image format: a 64-byte header followed by the application
- * binary, whose vector table starts right after the header. */
+/* Firmware image format.
+ *
+ * An image file is a 64-byte header followed by the application binary.
+ * In a slot, the header sits at the slot base and the application at
+ * IMAGE_APP_OFFSET. The application begins with its vector table, and the
+ * CPU ignores the low bits of the vector table address (VTOR), so the
+ * table has to start on a boundary at least as large as the table: 512
+ * bytes covers tables of up to 128 entries. */
 #ifndef IMAGE_H
 #define IMAGE_H
 
 #include <stdint.h>
+#include "core/layout.h"
 #include "core/status.h"
 
 #define IMAGE_MAGIC       0x424F4F54u   /* "BOOT" */
 #define IMAGE_HEADER_SIZE 64u
 #define IMAGE_HEADER_VER  1u
+#define IMAGE_APP_OFFSET  0x200u
+#define IMAGE_MAX_SIZE    (SLOT_SIZE - IMAGE_APP_OFFSET)
 #define IMAGE_MIN_SIZE    8u            /* initial SP + reset vector */
 
 #define IMAGE_VERSION(maj, min, pat) \

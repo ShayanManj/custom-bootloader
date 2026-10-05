@@ -105,8 +105,8 @@ reset. A real STM32 backend reads `RCC_CSR` instead.
 | Metadata copy 0 | `0x00008000` | 4 KB | One sector |
 | Metadata copy 1 | `0x00009000` | 4 KB | One sector |
 | Reserved | `0x0000A000` | 24 KB | |
-| Slot A | `0x00010000` | 256 KB | Image header + application |
-| Slot B | `0x00050000` | 256 KB | Image header + application |
+| Slot A | `0x00010000` | 256 KB | Header at +0, application at +0x200 |
+| Slot B | `0x00050000` | 256 KB | Header at +0, application at +0x200 |
 | RAM | `0x20000000` | 4 MB | Top 256 bytes reserved as no-init shared area |
 
 The layout lives in one header (`core/layout.h`) shared by the bootloader, the
@@ -114,8 +114,14 @@ application linker scripts, and the host tool.
 
 ## 5. Image format
 
-Each slot starts with a 64-byte header, followed by the application binary.
-The application's vector table is at `slot_base + 64`.
+An image file is a 64-byte header followed by the application binary. In a
+slot, the header is stored at the slot base and the application at
+`slot_base + 0x200`; the bytes in between are unused.
+
+The application starts with its vector table, and Cortex-M ignores the low
+bits of the vector table address (`VTOR`), so the table must start on a
+boundary at least as large as the table itself. An offset of 512 bytes covers
+vector tables of up to 128 entries.
 
 | Offset | Size | Field | Description |
 |---|---|---|---|
@@ -133,7 +139,7 @@ All fields are little-endian. CRC32 is the IEEE 802.3 polynomial (same as zlib),
 so the host tool and the target agree without custom code on the host.
 
 An image is valid when: magic and header version match, header CRC matches,
-`size` is non-zero and fits the slot, `load_addr` equals the base of the slot it
+`size` is at least 8 and fits the slot after the 0x200 offset, `load_addr` equals the base of the slot it
 sits in, the image CRC matches, and the initial stack pointer and reset vector
 in the vector table point into RAM and into the slot respectively.
 

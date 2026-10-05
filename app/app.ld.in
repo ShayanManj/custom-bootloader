@@ -1,0 +1,42 @@
+/* Application linker script template. @ORIGIN@ is replaced at build time
+ * with the application's address in slot A or slot B (slot base + 0x200):
+ * the application executes in place, so it is linked once per slot. */
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = @ORIGIN@, LENGTH = 256K - 512
+    RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 4M - 256
+}
+
+_estack = ORIGIN(RAM) + LENGTH(RAM);
+
+SECTIONS
+{
+    .text :
+    {
+        KEEP(*(.vectors))
+        *(.text*)
+        *(.rodata*)
+        . = ALIGN(4);
+    } > FLASH
+
+    _sidata = LOADADDR(.data);
+
+    .data :
+    {
+        _sdata = .;
+        *(.data*)
+        . = ALIGN(4);
+        _edata = .;
+    } > RAM AT > FLASH
+
+    .bss (NOLOAD) :
+    {
+        _sbss = .;
+        *(.bss*)
+        *(COMMON)
+        . = ALIGN(4);
+        _ebss = .;
+    } > RAM
+
+    /DISCARD/ : { *(.ARM.exidx*) *(.ARM.attributes) *(.comment) }
+}

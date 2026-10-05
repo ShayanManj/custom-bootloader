@@ -21,6 +21,7 @@ SLOT_BASE = (0x00010000, 0x00050000)
 SLOT_SIZE = 0x00040000
 IMAGE_MAGIC = 0x424F4F54
 IMAGE_HEADER_SIZE = 64
+IMAGE_APP_OFFSET = 0x200       # where the application sits inside a slot
 IMAGE_HEADER_VER = 1
 
 SOF = 0xA5
@@ -71,7 +72,7 @@ def format_version(word):
 
 def pack_image(app, version, slot):
     """Returns header + app for an application linked for the given slot (0 or 1)."""
-    if not 8 <= len(app) <= SLOT_SIZE - IMAGE_HEADER_SIZE:
+    if not 8 <= len(app) <= SLOT_SIZE - IMAGE_APP_OFFSET:
         raise ValueError("application size %d does not fit a slot" % len(app))
     head = struct.pack("<IHHIIII36s", IMAGE_MAGIC, IMAGE_HEADER_VER, 0,
                        version_word(version), len(app), SLOT_BASE[slot],

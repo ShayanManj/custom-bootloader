@@ -165,7 +165,7 @@ static void handle_data(update_t *u, const frame_t *req, frame_t *rsp)
         nack(rsp, ST_BAD_SIZE);
         return;
     }
-    if (hal_flash_write(slot_base(u->slot) + IMAGE_HEADER_SIZE + offset, req->payload + 4, n) < 0) {
+    if (hal_flash_write(slot_base(u->slot) + IMAGE_APP_OFFSET + offset, req->payload + 4, n) < 0) {
         u->active = false;
         nack(rsp, ST_FLASH_WRITE_FAILED);
         return;
@@ -191,7 +191,7 @@ static void handle_end(update_t *u, frame_t *rsp)
         return;
     }
     hal_wdt_feed();
-    if (crc32_flash(base + IMAGE_HEADER_SIZE, u->hdr.size) != u->hdr.image_crc) {
+    if (crc32_flash(base + IMAGE_APP_OFFSET, u->hdr.size) != u->hdr.image_crc) {
         nack(rsp, ST_BAD_IMAGE_CRC);
         return;
     }

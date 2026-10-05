@@ -62,7 +62,7 @@ TEST(header_corruption_is_detected)
 
 TEST(impossible_sizes_are_rejected)
 {
-    static const uint32_t bad[] = { 0, 4, SLOT_SIZE - 63, SLOT_SIZE, 0xFFFFFFFFu };
+    static const uint32_t bad[] = { 0, 4, SLOT_SIZE - IMAGE_APP_OFFSET + 1, SLOT_SIZE, 0xFFFFFFFFu };
     for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         fresh();
         put32(HDR(size), bad[i]);
@@ -74,7 +74,7 @@ TEST(impossible_sizes_are_rejected)
 TEST(image_filling_the_whole_slot_is_accepted)
 {
     host_flash_reset(0xFF);
-    fx_install_image(0, SLOT_SIZE - IMAGE_HEADER_SIZE, VER);
+    fx_install_image(0, SLOT_SIZE - IMAGE_APP_OFFSET, VER);
     CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 }
 
@@ -105,10 +105,10 @@ TEST(stack_pointer_outside_ram_is_rejected)
 TEST(reset_vector_outside_image_is_rejected)
 {
     static const uint32_t bad[] = {
-        SLOT_A_BASE + IMAGE_HEADER_SIZE + 8,                    /* not Thumb */
-        (SLOT_A_BASE + IMAGE_HEADER_SIZE + APP_SIZE) | 1,       /* one past the end */
+        SLOT_A_BASE + IMAGE_APP_OFFSET + 8,                     /* not Thumb */
+        (SLOT_A_BASE + IMAGE_APP_OFFSET + APP_SIZE) | 1,        /* one past the end */
         (SLOT_A_BASE + 8) | 1,                                  /* inside the header */
-        (SLOT_B_BASE + IMAGE_HEADER_SIZE + 8) | 1,              /* other slot */
+        (SLOT_B_BASE + IMAGE_APP_OFFSET + 8) | 1,               /* other slot */
         0xFFFFFFFFu,
     };
     for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
@@ -117,6 +117,18 @@ TEST(reset_vector_outside_image_is_rejected)
         fx_reseal(fx_buf);
         CHECK_EQ(validate_in(0), ST_BAD_VECTORS);
     }
+}
+
+/* The CPU ignores the low bits of the vector table address, so the table
+ * must sit on a boundary at least as large as the table itself. */
+TEST(application_starts_on_a_vector_table_boundary)
+{
+    CHECK_EQ(IMAGE_APP_OFFSET % 512u, 0);
+    CHECK(IMAGE_APP_OFFSET >= IMAGE_HEADER_SIZE);
+    fresh();
+    fx_install_raw(0, fx_buf, IMAGE_HEADER_SIZE + APP_SIZE);
+    CHECK_EQ(*host_flash_ptr(SLOT_A_BASE + IMAGE_APP_OFFSET), fx_buf[IMAGE_HEADER_SIZE]);
+    CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 }
 
 TEST(blank_slot_is_rejected)

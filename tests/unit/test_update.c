@@ -133,6 +133,7 @@ TEST(full_transfer_installs_new_image)
     CHECK_ACK();
     CHECK_EQ(image_validate_slot(1, &h), ST_OK);
     CHECK_EQ(h.version, V2);
+    CHECK(memcmp(host_flash_ptr(SLOT_B_BASE + IMAGE_APP_OFFSET), img + IMAGE_HEADER_SIZE, APP) == 0);
     CHECK_EQ(m.slot_state[1], SLOT_NEW);
     CHECK_EQ(stored_state(1), SLOT_NEW);
     CHECK_EQ(stored_state(0), SLOT_CONFIRMED);

@@ -11,6 +11,26 @@ BUILD = os.path.join(ROOT, "build")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 
+def image(name):
+    """Contents of a firmware image built by `make all`, e.g. good-1.0.0-a."""
+    with open(os.path.join(BUILD, "app-%s.img" % name), "rb") as f:
+        return f.read()
+
+
+def provision(q, name="good-1.0.0-a"):
+    """Installs a first image on a blank device and waits until it runs
+    confirmed. Returns the protocol Device."""
+    from fwtool import Device
+    q.read_until(b"status=NO_VALID_IMAGE", timeout=3.0)
+    dev = Device(q)
+    dev.hello()
+    dev.upload(image(name))
+    dev.boot()
+    q.read_until(b"state=CONFIRMED", timeout=5.0)
+    q.read_until(b"tick", timeout=3.0)
+    return dev
+
+
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -24,7 +44,7 @@ class Qemu:
     output from the first boot is lost.
     """
 
-    def __init__(self, kernel):
+    def __init__(self, kernel=None):
         self.port = _free_port()
         self.log = b""      # everything received so far
         self.pos = 0        # how far read_until has consumed the log
@@ -33,7 +53,7 @@ class Qemu:
                 "qemu-system-arm", "-M", "mps2-an385", "-nographic",
                 "-monitor", "none",
                 "-serial", "tcp:127.0.0.1:%d,server=on,wait=on" % self.port,
-                "-kernel", kernel,
+                "-kernel", kernel or os.path.join(BUILD, "boot.elf"),
             ],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
