@@ -34,8 +34,12 @@ uint32_t crc32_flash(uint32_t addr, uint32_t len)
 
 uint16_t crc16_ccitt(const void *data, uint32_t len)
 {
+    return crc16_ccitt_update(CRC16_INIT, data, len);
+}
+
+uint16_t crc16_ccitt_update(uint16_t crc, const void *data, uint32_t len)
+{
     const uint8_t *p = data;
-    uint16_t crc = 0xFFFF;
 
     while (len--) {
         crc ^= (uint16_t)(*p++ << 8);
