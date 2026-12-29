@@ -13,7 +13,7 @@
 #define BOOT_WINDOW_MS    300u      /* wait for a host after every reset */
 #define WDT_TIMEOUT_MS    2000u
 
-static const uint8_t bl_version[3] = { 1, 0, 0 };
+static const uint8_t bl_version[3] = { 1, 1, 0 };
 
 static void log_boot(status_t st, const boot_choice_t *c, const meta_t *m, uint32_t cause)
 {

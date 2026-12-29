@@ -80,6 +80,7 @@ static void handle_start(update_t *u, const frame_t *req, frame_t *rsp)
 {
     meta_t *m = u->meta;
     image_header_t h;
+    const uint8_t *sig;
     uint8_t options = 0;
     uint32_t confirmed;
     uint32_t base;
@@ -89,16 +90,23 @@ static void handle_start(update_t *u, const frame_t *req, frame_t *rsp)
     u->active = false;                  /* a new START replaces any transfer in progress */
     u->finished = false;
 
-    if (req->len == IMAGE_HEADER_SIZE + 1u) {
-        options = req->payload[IMAGE_HEADER_SIZE];
-    } else if (req->len != IMAGE_HEADER_SIZE) {
+    if (req->len == UPDATE_START_SIZE + 1u) {
+        options = req->payload[UPDATE_START_SIZE];
+    } else if (req->len != UPDATE_START_SIZE) {
         nack(rsp, ST_BAD_SIZE);
         return;
     }
     copy(&h, req->payload, sizeof h);
+    sig = req->payload + IMAGE_HEADER_SIZE;
 
     slot = slot_update_target(m);
     st = image_check_header(&h, slot);
+    /* An image that is not signed with our key is refused here, before
+     * the slot is touched: a host without the key cannot make the device
+     * erase its fallback image, and the version compared below is one the
+     * key holder really issued. */
+    if (st == ST_OK)
+        st = image_check_signature(&h, sig);
     if (st != ST_OK) {
         nack(rsp, st);
         return;
@@ -133,6 +141,7 @@ static void handle_start(update_t *u, const frame_t *req, frame_t *rsp)
     u->active = true;
     u->slot = slot;
     u->hdr = h;
+    copy(u->sig, sig, sizeof u->sig);
     u->next_offset = 0;
     u->last_len = 0;
     ack(rsp);
@@ -204,7 +213,8 @@ static void handle_end(update_t *u, frame_t *rsp)
     }
     /* The header goes in last: until this write the slot cannot pass
      * validation, whatever the body contains. */
-    if (hal_flash_write(base, &u->hdr, sizeof u->hdr) < 0) {
+    if (hal_flash_write(base + IMAGE_SIG_OFFSET, u->sig, sizeof u->sig) < 0 ||
+        hal_flash_write(base, &u->hdr, sizeof u->hdr) < 0) {
         nack(rsp, ST_FLASH_WRITE_FAILED);
         return;
     }

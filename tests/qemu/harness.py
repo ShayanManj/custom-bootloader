@@ -17,6 +17,19 @@ def image(name):
         return f.read()
 
 
+def binary(name):
+    """The application inside that image, before packing."""
+    with open(os.path.join(BUILD, "app-%s.bin" % name), "rb") as f:
+        return f.read()
+
+
+def start_request(img, options=0):
+    """Payload of a START request for an image: header, signature, options."""
+    from fwtool import split_image
+    header, _, signature = split_image(img)
+    return header + signature + bytes([options])
+
+
 def provision(q, name="good-1.0.0-a"):
     """Installs a first image on a blank device and waits until it runs
     confirmed. Returns the protocol Device."""

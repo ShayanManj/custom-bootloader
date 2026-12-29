@@ -12,7 +12,7 @@
 #define PROTO_SOF         0xA5u
 #define PROTO_MAX_PAYLOAD 256u
 #define PROTO_OVERHEAD    7u
-#define PROTO_VERSION     1u
+#define PROTO_VERSION     2u
 
 enum {
     PT_HELLO = 0x01,

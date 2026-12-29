@@ -19,7 +19,8 @@ class BlankDevice(unittest.TestCase):
         self.assertEqual(info["states"], ("EMPTY", "EMPTY"))
         self.assertEqual(info["target"], 0)
         self.assertEqual(info["last_boot_status"], "NO_VALID_IMAGE")
-        self.assertEqual(info["bootloader"], "1.0.0")
+        self.assertEqual(info["bootloader"], "1.1.0")
+        self.assertEqual(info["protocol"], 2)
 
 
 if __name__ == "__main__":

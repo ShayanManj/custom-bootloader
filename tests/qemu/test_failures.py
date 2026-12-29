@@ -6,7 +6,7 @@ import random
 import struct
 import unittest
 
-from harness import Qemu, image, provision
+from harness import Qemu, image, provision, start_request
 from fwtool import DATA, DATA_CHUNK, START, Device, UpdateError
 
 
@@ -30,7 +30,7 @@ class FailedUpdates(unittest.TestCase):
             dev = provision(q)
             dev.enter_bootloader()
             img = image("good-1.1.0-b")
-            dev.request(START, img[:64] + b"\x00", timeout=10.0)
+            dev.request(START, start_request(img), timeout=10.0)
             dev.request(DATA, struct.pack("<I", 0) + img[64:64 + DATA_CHUNK])
             # The host disappears here. The bootloader gives up after its
             # idle timeout and boots what it has.
@@ -49,7 +49,7 @@ class FailedUpdates(unittest.TestCase):
             info = dev.enter_bootloader()
             self.assertEqual(info["target"], 0)
             img = image("noconfirm-1.2.0-a")
-            dev.request(START, img[:64] + b"\x00", timeout=10.0)
+            dev.request(START, start_request(img), timeout=10.0)
             dev.boot()
             q.read_until(b"BOOT status=OK slot=B ver=1.1.0", timeout=3.0)
             self.assertEqual(dev.enter_bootloader()["states"], ("EMPTY", "CONFIRMED"))

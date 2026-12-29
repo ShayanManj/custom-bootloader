@@ -45,7 +45,7 @@ TEST(wrong_magic_is_rejected)
 TEST(unknown_header_version_is_rejected)
 {
     fresh();
-    fx_buf[HDR(header_version)] = 2;
+    fx_buf[HDR(header_version)] = IMAGE_HEADER_VER + 1;
     fx_reseal(fx_buf);
     CHECK_EQ(validate_in(0), ST_BAD_MAGIC);
 }
@@ -56,7 +56,7 @@ TEST(header_corruption_is_detected)
     fx_buf[HDR(version)] ^= 0x80;
     CHECK_EQ(validate_in(0), ST_BAD_HEADER_CRC);
     fresh();
-    fx_buf[HDR(reserved) + 10] ^= 0x01;
+    fx_buf[HDR(image_hash) + 10] ^= 0x01;
     CHECK_EQ(validate_in(0), ST_BAD_HEADER_CRC);
 }
 
@@ -89,6 +89,91 @@ TEST(body_corruption_is_detected)
     fresh();
     fx_buf[IMAGE_HEADER_SIZE + 500] ^= 0x01;
     CHECK_EQ(validate_in(0), ST_BAD_IMAGE_CRC);
+}
+
+/* --- authenticity: the checks above catch accidents, these catch intent --- */
+
+TEST(signature_from_another_key_is_rejected)
+{
+    fresh();
+    fx_sign_with(fx_buf, fx_other_private_key);
+    CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+}
+
+TEST(damaged_signature_is_rejected)
+{
+    for (unsigned i = 0; i < IMAGE_SIG_SIZE; i += 9) {
+        fresh();
+        fx_sig(fx_buf)[i] ^= 0x10;
+        CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+    }
+}
+
+TEST(missing_signature_is_rejected)
+{
+    fresh();
+    memset(fx_sig(fx_buf), 0xFF, IMAGE_SIG_SIZE);       /* erased flash */
+    CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+    fresh();
+    memset(fx_sig(fx_buf), 0x00, IMAGE_SIG_SIZE);
+    CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+}
+
+/* Someone without the key changes a header field and repairs the CRC, the
+ * way a CRC-only bootloader could be fooled. */
+TEST(header_changed_after_signing_is_rejected)
+{
+    image_header_t h;
+
+    fresh();
+    memcpy(&h, fx_buf, sizeof h);
+    h.version = IMAGE_VERSION(9, 0, 0);                 /* pass an old image off as new */
+    h.header_crc = crc32_update(0, &h, IMAGE_HEADER_SIZE - 4);
+    memcpy(fx_buf, &h, sizeof h);
+    CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+}
+
+/* The same for the application: new code, CRC and hash repaired, but the
+ * signature cannot be. */
+TEST(body_changed_and_checksums_repaired_is_rejected)
+{
+    image_header_t h;
+
+    fresh();
+    fx_buf[IMAGE_HEADER_SIZE + 500] ^= 0x01;
+    memcpy(&h, fx_buf, sizeof h);
+    h.image_crc = crc32_update(0, fx_buf + IMAGE_HEADER_SIZE, h.size);
+    sha256(fx_buf + IMAGE_HEADER_SIZE, h.size, h.image_hash);
+    h.header_crc = crc32_update(0, &h, IMAGE_HEADER_SIZE - 4);
+    memcpy(fx_buf, &h, sizeof h);
+    CHECK_EQ(validate_in(0), ST_BAD_SIGNATURE);
+}
+
+/* A genuine header and signature moved onto a different application. A
+ * CRC-32 is easy to match on purpose, so the header's SHA-256 is what ties
+ * the application to the signature. Here the CRC is made to match by
+ * signing a header that carries the wrong hash. */
+TEST(body_that_does_not_match_the_signed_hash_is_rejected)
+{
+    fresh();
+    fx_buf[HDR(image_hash) + 3] ^= 0x40;
+    fx_resign(fx_buf);
+    CHECK_EQ(validate_in(0), ST_BAD_IMAGE_HASH);
+}
+
+TEST(signature_is_bound_to_the_slot)
+{
+    /* A slot-A image stays signed when copied to slot B, but its load
+     * address is part of what was signed and still says slot A. */
+    fresh();
+    CHECK_EQ(validate_in(1), ST_BAD_LOAD_ADDR);
+}
+
+TEST(test_key_pair_is_consistent)
+{
+    uint8_t pub[IMAGE_PUBKEY_SIZE];
+    CHECK_EQ(uECC_compute_public_key(fx_private_key, pub, uECC_secp256r1()), 1);
+    CHECK(memcmp(pub, image_pubkey, sizeof pub) == 0);
 }
 
 TEST(stack_pointer_outside_ram_is_rejected)

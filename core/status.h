@@ -17,6 +17,8 @@ typedef enum {
     ST_BAD_LOAD_ADDR,
     ST_BAD_IMAGE_CRC,
     ST_BAD_VECTORS,
+    ST_BAD_SIGNATURE,
+    ST_BAD_IMAGE_HASH,
     /* update */
     ST_VERSION_REJECTED = 0x20,
     ST_BAD_SEQUENCE,
@@ -44,6 +46,8 @@ static inline const char *status_name(status_t s)
     case ST_BAD_LOAD_ADDR:      return "BAD_LOAD_ADDR";
     case ST_BAD_IMAGE_CRC:      return "BAD_IMAGE_CRC";
     case ST_BAD_VECTORS:        return "BAD_VECTORS";
+    case ST_BAD_SIGNATURE:      return "BAD_SIGNATURE";
+    case ST_BAD_IMAGE_HASH:     return "BAD_IMAGE_HASH";
     case ST_VERSION_REJECTED:   return "VERSION_REJECTED";
     case ST_BAD_SEQUENCE:       return "BAD_SEQUENCE";
     case ST_BAD_OFFSET:         return "BAD_OFFSET";

@@ -8,6 +8,9 @@
 #include "core/meta.h"
 #include "core/proto.h"
 
+/* START carries the image header, its signature, and optionally one byte
+ * of options. */
+#define UPDATE_START_SIZE   (IMAGE_HEADER_SIZE + IMAGE_SIG_SIZE)
 #define UPDATE_START_FORCE  0x01u   /* START option: allow same or older version */
 #define UPDATE_DATA_MAX     (PROTO_MAX_PAYLOAD - 4u)
 
@@ -18,6 +21,7 @@ typedef struct {
     bool           finished;     /* the last transfer was installed by END */
     int            slot;
     image_header_t hdr;
+    uint8_t        sig[IMAGE_SIG_SIZE];
     uint32_t       next_offset;
     uint32_t       last_len;     /* length of the last accepted DATA chunk */
 } update_t;

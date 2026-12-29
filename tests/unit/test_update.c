@@ -16,7 +16,7 @@ static update_t u;
 static frame_t rsp;
 static bool leave;
 static uint8_t seq;
-static uint8_t img[IMAGE_HEADER_SIZE + APP];
+static uint8_t img[IMAGE_HEADER_SIZE + APP + IMAGE_SIG_SIZE];
 
 static void send(uint8_t type, const void *payload, uint16_t len)
 {
@@ -82,9 +82,9 @@ static int wire_replies(frame_t *out, int max)
 
 static void start(uint8_t options)
 {
-    uint8_t p[IMAGE_HEADER_SIZE + 1];
-    memcpy(p, img, IMAGE_HEADER_SIZE);
-    p[IMAGE_HEADER_SIZE] = options;
+    uint8_t p[UPDATE_START_SIZE + 1];
+    fx_start_payload(p, img);
+    p[UPDATE_START_SIZE] = options;
     send(PT_START, p, sizeof p);
 }
 
@@ -159,6 +159,7 @@ TEST(full_transfer_installs_new_image)
     CHECK_EQ(image_validate_slot(1, &h), ST_OK);
     CHECK_EQ(h.version, V2);
     CHECK(memcmp(host_flash_ptr(SLOT_B_BASE + IMAGE_APP_OFFSET), img + IMAGE_HEADER_SIZE, APP) == 0);
+    CHECK(memcmp(host_flash_ptr(SLOT_B_BASE + IMAGE_SIG_OFFSET), fx_sig(img), IMAGE_SIG_SIZE) == 0);
     CHECK_EQ(m.slot_state[1], SLOT_NEW);
     CHECK_EQ(stored_state(1), SLOT_NEW);
     CHECK_EQ(stored_state(0), SLOT_CONFIRMED);
@@ -220,9 +221,84 @@ TEST(start_rejects_bad_headers)
 TEST(start_without_options_byte_is_accepted)
 {
     device(V1, 0);
+    uint8_t p[UPDATE_START_SIZE];
     fx_make_image(img, APP, V2, 1);
-    send(PT_START, img, IMAGE_HEADER_SIZE);
+    send(PT_START, p, fx_start_payload(p, img));
     CHECK_ACK();
+}
+
+/* --- signatures --- */
+
+/* Both slots hold good images, so START would erase the fallback (slot B).
+ * A request that is not signed with our key must not get that far. */
+TEST(start_rejects_wrong_key_before_touching_the_slot)
+{
+    int ops;
+    device(V2, V1);
+    ops = host_flash_op_count();
+    fx_make_image(img, APP, IMAGE_VERSION(2, 0, 0), 1);
+    fx_sign_with(img, fx_other_private_key);
+    start(0);
+    CHECK_NACK(ST_BAD_SIGNATURE);
+    start(UPDATE_START_FORCE);
+    CHECK_NACK(ST_BAD_SIGNATURE);
+    CHECK_EQ(host_flash_op_count(), ops);
+    CHECK_EQ(stored_state(1), SLOT_CONFIRMED);
+    CHECK_EQ(image_validate_slot(1, NULL), ST_OK);
+    data(0, 10);
+    CHECK_NACK(ST_NOT_STARTED);
+}
+
+TEST(start_rejects_damaged_signature)
+{
+    device(V1, 0);
+    fx_make_image(img, APP, V2, 1);
+    fx_sig(img)[40] ^= 0x01;
+    start(0);
+    CHECK_NACK(ST_BAD_SIGNATURE);
+}
+
+TEST(start_without_signature_is_malformed)
+{
+    device(V1, 0);
+    fx_make_image(img, APP, V2, 1);
+    send(PT_START, img, IMAGE_HEADER_SIZE);         /* the pre-signing request */
+    CHECK_NACK(ST_BAD_SIZE);
+}
+
+/* The downgrade check compares a version the host supplies. Without the
+ * key, a host cannot relabel a genuine old image as a new one. */
+TEST(old_image_relabelled_as_new_is_rejected)
+{
+    image_header_t h;
+
+    device(V2, 0);
+    fx_make_image(img, APP, V1, 1);
+    memcpy(&h, img, sizeof h);
+    h.version = IMAGE_VERSION(3, 0, 0);
+    h.header_crc = crc32_update(0, &h, IMAGE_HEADER_SIZE - 4);
+    memcpy(img, &h, sizeof h);
+    start(0);
+    CHECK_NACK(ST_BAD_SIGNATURE);
+}
+
+/* A properly signed header, followed by an application it was not signed
+ * for. The CRC is matched on purpose (here by signing a wrong hash, which
+ * exercises the same check); the hash must still catch it at END. */
+TEST(end_rejects_body_that_does_not_match_the_signed_hash)
+{
+    device(V1, 0);
+    fx_make_image(img, APP, V2, 1);
+    img[offsetof(image_header_t, image_hash)] ^= 0x01;
+    fx_resign(img);
+    start(0);
+    CHECK_ACK();
+    data_range(0, APP);
+    send(PT_END, NULL, 0);
+    CHECK_NACK(ST_BAD_IMAGE_HASH);
+    CHECK_EQ(stored_state(1), SLOT_EMPTY);
+    CHECK(image_validate_slot(1, NULL) != ST_OK);
+    CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 }
 
 TEST(downgrade_needs_force)
@@ -278,13 +354,14 @@ TEST(out_of_order_data_is_rejected_but_session_survives)
 
 TEST(data_beyond_announced_size_is_rejected_and_not_written)
 {
-    static uint8_t small[IMAGE_HEADER_SIZE + 100];
+    static uint8_t small[IMAGE_HEADER_SIZE + 100 + IMAGE_SIG_SIZE];
+    uint8_t sp[UPDATE_START_SIZE];
     uint8_t p[4 + 60] = { 0 };
     uint32_t off = 50;
     int ops;
     device(V1, 0);
     fx_make_image(small, 100, V2, 1);
-    send(PT_START, small, IMAGE_HEADER_SIZE);
+    send(PT_START, sp, fx_start_payload(sp, small));
     memset(p, 0, sizeof p);
     send(PT_DATA, p, 4 + 50);
     CHECK_ACK();
@@ -319,7 +396,7 @@ TEST(end_detects_corruption_and_leaves_no_header)
     send(PT_END, NULL, 0);
     CHECK_NACK(ST_BAD_IMAGE_CRC);
     CHECK_EQ(stored_state(1), SLOT_EMPTY);
-    for (uint32_t i = 0; i < IMAGE_HEADER_SIZE; i++)
+    for (uint32_t i = 0; i < IMAGE_HEADER_SIZE + IMAGE_SIG_SIZE; i++)
         CHECK_EQ(*host_flash_ptr(SLOT_B_BASE + i), 0xFF);
     CHECK_EQ(image_validate_slot(0, NULL), ST_OK);
 }
